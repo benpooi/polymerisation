@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>O-Level Chemistry: Addition Polymerization & Cracking</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #f8fafc;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            background: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="max-w-4xl w-full">
+        <!-- Header -->
+        <div class="mb-4 text-center">
+            <h1 class="text-2xl font-bold text-blue-800">Addition Polymerization & Cracking</h1>
+            <p class="text-slate-600">Singapore O-Level Chemistry (Syllabus 6092)</p>
+        </div>
+
+        <!-- Canvas Container -->
+        <div class="relative">
+            <canvas id="simCanvas" class="w-full h-auto border border-slate-200"></canvas>
+            
+            <!-- Floating UI Overlay -->
+            <div id="uiOverlay" class="absolute inset-0 pointer-events-none flex flex-col items-center justify-center p-6">
+                
+                <!-- Selection Menu -->
+                <div id="menuScreen" class="pointer-events-auto bg-white p-6 rounded-xl shadow-2xl border border-blue-100 max-w-2xl w-full">
+                    <div class="grid grid-cols-2 gap-6">
+                        <!-- Monomer Column -->
+                        <div>
+                            <h2 class="text-lg font-bold mb-3 text-blue-700 border-b pb-2">Formation (Monomer)</h2>
+                            <div class="grid grid-cols-1 gap-2" id="monomerButtons"></div>
+                        </div>
+                        <!-- Polymer Column -->
+                        <div>
+                            <h2 class="text-lg font-bold mb-3 text-red-700 border-b pb-2">Cracking (Polymer)</h2>
+                            <div class="grid grid-cols-1 gap-2" id="polymerButtons"></div>
+                        </div>
+                    </div>
+                    <p class="mt-4 text-xs text-slate-400 text-center italic">Select a starting point to begin the simulation.</p>
+                </div>
+
+                <!-- Action Buttons Container -->
+                <div class="mt-auto mb-10 flex gap-4">
+                    <button id="btnContinue" class="hidden pointer-events-auto px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-full shadow-lg transition-transform active:scale-95">
+                        Continue &rarr;
+                    </button>
+                    <button id="btnReset" class="hidden pointer-events-auto px-8 py-3 bg-slate-600 hover:bg-slate-700 text-white font-bold rounded-full shadow-lg transition-transform active:scale-95">
+                        Reset Simulation
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Info Footer -->
+        <div class="mt-4 p-4 bg-blue-50 border-l-4 border-blue-500 rounded text-sm text-blue-900">
+            <strong id="footerTitle">Teacher's Note:</strong> <span id="footerText">Observe how the $C=C$ double bond "opens up" to form single bonds, or how heat can break polymers back into monomers.</span>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        const menuScreen = document.getElementById('menuScreen');
+        const monomerButtons = document.getElementById('monomerButtons');
+        const polymerButtons = document.getElementById('polymerButtons');
+        const btnContinue = document.getElementById('btnContinue');
+        const btnReset = document.getElementById('btnReset');
+        const footerTitle = document.getElementById('footerTitle');
+        const footerText = document.getElementById('footerText');
+
+        canvas.width = 800;
+        canvas.height = 450;
+
+        const STAGES = {
+            MENU: 0,
+            REORDER: 1,      
+            TRIPLICATE: 2,   
+            POLYMERIZE: 3    
+        };
+
+        let currentStage = STAGES.MENU;
+        let selectedMonomer = null;
+        let isReversed = false; 
+        let atoms = [];
+        let animationProgress = 0;
+
+        const ALKENES = [
+            { name: "Ethene", polyName: "Poly(ethene)", groups: ["H", "H", "H", "H"], color: "#3b82f6" },
+            { name: "Propene", polyName: "Poly(propene)", groups: ["CH₃", "H", "H", "H"], color: "#ef4444" },
+            { name: "Chloroethene", polyName: "Poly(chloroethene)", groups: ["Cl", "H", "H", "H"], color: "#10b981" },
+            { name: "Phenylethene", polyName: "Poly(phenylethene)", groups: ["C₆H₅", "H", "H", "H"], color: "#f59e0b" },
+            { name: "But-1-ene", polyName: "Poly(but-1-ene)", groups: ["C₂H₅", "H", "H", "H"], color: "#8b5cf6" }
+        ];
+
+        ALKENES.forEach((alkene, index) => {
+            const mBtn = document.createElement('button');
+            mBtn.className = "w-full text-left px-3 py-2 rounded border border-slate-200 hover:bg-blue-50 hover:border-blue-300 transition-colors font-medium text-sm";
+            mBtn.innerHTML = alkene.name;
+            mBtn.onclick = () => startSimulation(index, false);
+            monomerButtons.appendChild(mBtn);
+
+            const pBtn = document.createElement('button');
+            pBtn.className = "w-full text-left px-3 py-2 rounded border border-slate-200 hover:bg-red-50 hover:border-red-300 transition-colors font-medium text-sm";
+            pBtn.innerHTML = alkene.polyName;
+            pBtn.onclick = () => startSimulation(index, true);
+            polymerButtons.appendChild(pBtn);
+        });
+
+        function startSimulation(index, reverse) {
+            selectedMonomer = ALKENES[index];
+            isReversed = reverse;
+            menuScreen.classList.add('hidden');
+            
+            const centerX = 400;
+            const centerY = 225;
+            const cOffset = 40; 
+            const gOffsetVertical = 80; 
+
+            atoms = [
+                { id: 'C1', label: 'C', x: 350, y: 225, targetX: centerX - cOffset, targetY: centerY },
+                { id: 'C2', label: 'C', x: 450, y: 225, targetX: centerX + cOffset, targetY: centerY },
+                { id: 'G1', label: selectedMonomer.groups[0], x: 300, y: 150, targetX: centerX - cOffset, targetY: centerY - gOffsetVertical },
+                { id: 'G2', label: selectedMonomer.groups[1], x: 300, y: 300, targetX: centerX - cOffset, targetY: centerY + gOffsetVertical },
+                { id: 'G3', label: selectedMonomer.groups[2], x: 500, y: 150, targetX: centerX + cOffset, targetY: centerY - gOffsetVertical },
+                { id: 'G4', label: selectedMonomer.groups[3], x: 500, y: 300, targetX: centerX + cOffset, targetY: centerY + gOffsetVertical }
+            ];
+
+            if (!isReversed) {
+                currentStage = STAGES.REORDER;
+                footerTitle.innerText = "Formation:";
+                footerText.innerText = `Preparing ${selectedMonomer.name} for polymerization.`;
+                animationProgress = 0;
+            } else {
+                currentStage = STAGES.POLYMERIZE;
+                footerTitle.innerText = "Step 1: Polymer Chain";
+                footerText.innerText = `Full structural formula of ${selectedMonomer.polyName} with 3 repeating units.`;
+                animationProgress = 1; 
+            }
+            
+            btnContinue.classList.remove('hidden');
+            btnReset.classList.add('hidden');
+            btnContinue.onclick = nextStage;
+            btnReset.onclick = resetSimulation;
+        }
+
+        function nextStage() {
+            animationProgress = 0; 
+            if (!isReversed) {
+                if (currentStage === STAGES.REORDER) {
+                    currentStage = STAGES.TRIPLICATE;
+                    footerText.innerText = `Multiple ${selectedMonomer.name} monomers align.`;
+                }
+                else if (currentStage === STAGES.TRIPLICATE) {
+                    currentStage = STAGES.POLYMERIZE;
+                    footerText.innerText = `Bonds "open up" and join to form the polymer.`;
+                    btnContinue.classList.add('hidden');
+                    btnReset.classList.remove('hidden');
+                }
+            } else {
+                if (currentStage === STAGES.POLYMERIZE) {
+                    currentStage = STAGES.TRIPLICATE;
+                    footerTitle.innerText = "Step 2: Cracking";
+                    footerText.innerText = `Bonds between units break and "fold in" to reform C=C double bonds.`;
+                }
+                else if (currentStage === STAGES.TRIPLICATE) {
+                    currentStage = STAGES.REORDER;
+                    footerTitle.innerText = "Step 3: Isolated Monomer";
+                    footerText.innerText = `Cracking produces separate ${selectedMonomer.name} monomers.`;
+                    btnContinue.classList.add('hidden');
+                    btnReset.classList.remove('hidden');
+                }
+            }
+        }
+
+        function resetSimulation() {
+            currentStage = STAGES.MENU;
+            selectedMonomer = null;
+            atoms = [];
+            animationProgress = 0;
+            menuScreen.classList.remove('hidden');
+            btnContinue.classList.add('hidden');
+            btnReset.classList.add('hidden');
+            footerTitle.innerText = "Teacher's Note:";
+            footerText.innerText = "Observe how the C=C double bond opens up to form single bonds, or how heat can break polymers back into monomers.";
+        }
+
+        function drawAtom(x, y, label, color = "#334155") {
+            ctx.beginPath();
+            ctx.arc(x, y, 22, 0, Math.PI * 2);
+            ctx.fillStyle = "white";
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = color;
+            ctx.stroke();
+            ctx.fillStyle = color;
+            ctx.font = "bold 14px Arial";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, x, y);
+        }
+
+        function drawBond(x1, y1, x2, y2, isDouble = false, pVal = 0) {
+            ctx.lineWidth = 4;
+            ctx.lineCap = "round";
+            ctx.strokeStyle = "#475569";
+            const offset = 6;
+
+            if (isDouble) {
+                ctx.beginPath();
+                ctx.moveTo(x1, y1 - offset);
+                ctx.lineTo(x2, y2 - offset);
+                ctx.stroke();
+
+                ctx.strokeStyle = "#ef4444"; 
+                const halfDist = (x2 - x1) / 2;
+                const startBondY = y1 + offset;
+                const endBondY = y1 - offset;
+                const currentY = startBondY * (1 - pVal) + endBondY * pVal;
+
+                // Left Segment
+                ctx.beginPath();
+                ctx.moveTo(x1, currentY);
+                const targetLeftX = (x1 + halfDist) * (1 - pVal) + (x1 - 60) * pVal;
+                const dipY = Math.sin(pVal * Math.PI) * 15; 
+                ctx.lineTo(targetLeftX, currentY + dipY);
+                ctx.stroke();
+
+                // Right Segment
+                ctx.beginPath();
+                ctx.moveTo(x2, currentY);
+                const targetRightX = (x2 - halfDist) * (1 - pVal) + (x2 + 60) * pVal;
+                ctx.lineTo(targetRightX, currentY + dipY);
+                ctx.stroke();
+            } else {
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+            }
+        }
+
+        function renderMonomer(atomList, cx, cy, t, polyProgress = 0, opacityOverride = 1) {
+            if (opacityOverride <= 0) return;
+            ctx.globalAlpha = opacityOverride;
+            const ox = cx - 400;
+            const oy = cy - 225;
+
+            const c1 = atomList[0];
+            const c2 = atomList[1];
+            const g1 = atomList[2];
+            const g2 = atomList[3];
+            const g3 = atomList[4];
+            const g4 = atomList[5];
+
+            const lerp = (start, end, factor) => start + (end - start) * factor;
+
+            const c1x = lerp(c1.x, c1.targetX, t) + ox;
+            const c1y = lerp(c1.y, c1.targetY, t) + oy;
+            const c2x = lerp(c2.x, c2.targetX, t) + ox;
+            const c2y = lerp(c2.y, c2.targetY, t) + oy;
+
+            drawBond(c1x, c1y, c2x, c2y, true, polyProgress);
+            
+            drawBond(c1x, c1y, lerp(g1.x, g1.targetX, t) + ox, lerp(g1.y, g1.targetY, t) + oy);
+            drawBond(c1x, c1y, lerp(g2.x, g2.targetX, t) + ox, lerp(g2.y, g2.targetY, t) + oy);
+            drawBond(c2x, c2y, lerp(g3.x, g3.targetX, t) + ox, lerp(g3.y, g3.targetY, t) + oy);
+            drawBond(c2x, c2y, lerp(g4.x, g4.targetX, t) + ox, lerp(g4.y, g4.targetY, t) + oy);
+
+            atomList.forEach((a, i) => {
+                const curX = lerp(a.x, a.targetX, t) + ox;
+                const curY = lerp(a.y, a.targetY, t) + oy;
+                let color = "#334155";
+                if (i >= 2 && a.label !== "H") color = selectedMonomer.color;
+                drawAtom(curX, curY, a.label, color);
+            });
+            ctx.globalAlpha = 1.0;
+        }
+
+        function update() {
+            if (animationProgress < 1) animationProgress += 0.015;
+            else animationProgress = 1;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const spacing = 200;
+
+            if (currentStage === STAGES.REORDER) {
+                if (!isReversed) {
+                    renderMonomer(atoms, canvas.width/2, canvas.height/2, animationProgress, 0);
+                } else {
+                    const fade = Math.max(0, 1 - animationProgress);
+                    renderMonomer(atoms, canvas.width/2 - spacing, canvas.height/2, 1, 0, fade);
+                    renderMonomer(atoms, canvas.width/2, canvas.height/2, 1, 0, 1);
+                    renderMonomer(atoms, canvas.width/2 + spacing, canvas.height/2, 1, 0, fade);
+                }
+            } 
+            else if (currentStage === STAGES.TRIPLICATE) {
+                if (!isReversed) {
+                    renderMonomer(atoms, canvas.width/2 - spacing, canvas.height/2, 1, 0);
+                    renderMonomer(atoms, canvas.width/2, canvas.height/2, 1, 0);
+                    const sideFade = animationProgress > 0.5 ? Math.min(1, (animationProgress-0.5)*2) : 0;
+                    renderMonomer(atoms, canvas.width/2 + spacing, canvas.height/2, 1, 0, sideFade);
+                } else {
+                    const p = Math.max(0, 1 - animationProgress);
+                    renderMonomer(atoms, canvas.width/2 - spacing, canvas.height/2, 1, p);
+                    renderMonomer(atoms, canvas.width/2, canvas.height/2, 1, p);
+                    renderMonomer(atoms, canvas.width/2 + spacing, canvas.height/2, 1, p);
+                }
+            }
+            else if (currentStage === STAGES.POLYMERIZE) {
+                const p = isReversed ? 1 : animationProgress;
+                if (p > 0.8) {
+                    ctx.strokeStyle = "#ef4444";
+                    ctx.lineWidth = 4;
+                    ctx.setLineDash([5, 5]);
+                    const endY = canvas.height/2 - 6;
+                    ctx.beginPath();
+                    ctx.moveTo(canvas.width/2 - spacing - 100, endY);
+                    ctx.lineTo(canvas.width/2 - spacing - 60, endY);
+                    ctx.moveTo(canvas.width/2 + spacing + 60, endY);
+                    ctx.lineTo(canvas.width/2 + spacing + 100, endY);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+                renderMonomer(atoms, canvas.width/2 - spacing, canvas.height/2, 1, p);
+                renderMonomer(atoms, canvas.width/2, canvas.height/2, 1, p);
+                renderMonomer(atoms, canvas.width/2 + spacing, canvas.height/2, 1, p);
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        window.onload = () => update();
+    </script>
+</body>
+</html>
